@@ -47,3 +47,7 @@ docker compose -f jenkins/compose.yaml down
 3. Ejecuta **Build Now** una vez para cargar el Jenkinsfile y activar Poll SCM. Después haz un push a la misma rama y comprueba que Jenkins inicia un nuevo build automáticamente. La consulta está programada cada dos minutos.
 
 El pipeline combina `docker_compose.yml` con `jenkins/pipeline.compose.yaml`. Construye las imágenes de Ktor y MongoDB y usa un proyecto de Compose aislado por build. La prueba crea un usuario, lo consulta y falla si los datos recuperados difieren. Al finalizar, Compose elimina los contenedores, la red, el volumen y las imágenes de ese build.
+
+## Comprobar el disparo automático
+
+Después del primer build manual, sube un commit a `feature/jenkins-ci`. Espera la siguiente consulta de Poll SCM sin pulsar **Build Now** y abre **Git Polling Log** para comprobar que Jenkins encontró el cambio. En **Console Output** del nuevo build, verifica la causa de inicio y el commit descargado. Guarda la consola y el historial como evidencia del disparo automático.
