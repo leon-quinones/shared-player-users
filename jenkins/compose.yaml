@@ -1,0 +1,20 @@
+services:
+  jenkins:
+    build: .
+    image: shared-player-jenkins:lts
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:8080"
+    group_add:
+      - "${DOCKER_SOCKET_GID:?Define DOCKER_SOCKET_GID antes de iniciar Jenkins}"
+    volumes:
+      - jenkins-home:/var/jenkins_home
+      - type: bind
+        source: /var/run/docker.sock
+        target: /var/run/docker.sock
+        bind:
+          create_host_path: false
+
+volumes:
+  jenkins-home:
+    name: shared-player-jenkins-home

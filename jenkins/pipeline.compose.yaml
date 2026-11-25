@@ -1,0 +1,21 @@
+services:
+  sp-main-database:
+    container_name: !reset null
+    restart: "no"
+    image: ${COMPOSE_PROJECT_NAME}-mongo
+    build:
+      context: jenkins/mongo
+
+  sp-users:
+    container_name: !reset null
+    restart: "no"
+    ports: !reset []
+    image: ${COMPOSE_PROJECT_NAME}-users
+    build:
+      context: .
+
+  smoke:
+    image: python:3.13-alpine
+    profiles: [test]
+    networks:
+      - shared-player-users
