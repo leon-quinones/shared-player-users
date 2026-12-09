@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - master
+      - feature/jenkins-ci
   pull_request:
     branches:
       - master
@@ -14,6 +15,11 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest # runner oficial de Github
+    env:
+      COMPOSE_FILE: docker_compose.yml:jenkins/pipeline.compose.yaml
+      COMPOSE_PROJECT_NAME: sp-github-actions
+      DBUSER: ci_user
+      DBPASS: ci_test_password
     steps:
       - name: copy data from repo
         uses: actions/checkout@v6 # action para copiar repo al runner
@@ -31,11 +37,62 @@ jobs:
         run: chmod +x ./gradlew # wrapper para usar la misma versión de gradle configurada en el repo
 
       - name: build
-        run: ./gradlew assemble --no-daemon
+        shell: bash
+        run: |
+          LOG="$(mktemp)"
+          trap 'rm -f "$LOG"' EXIT
+
+          if ./gradlew assemble --no-daemon 2>&1 | tee "$LOG"; then
+            exit 0
+          else
+            BUILD_STATUS=$?
+          fi
+
+          if ! grep -Eq 'repo\.maven\.apache\.org.*(429|Too Many Requests)' "$LOG"; then
+            exit "$BUILD_STATUS"
+          fi
+
+          echo "Maven Central devolvió HTTP 429. Reintentando una vez en 60 segundos."
+          sleep 60
+          ./gradlew assemble --no-daemon
 
       - name: unit testing
         run: ./gradlew test --no-daemon
 
+      - name: Construir imágenes de la API y MongoDB
+        run: docker compose build sp-main-database sp-users
 
+      - name: Levantar la API y MongoDB
+        run: docker compose up -d --no-build sp-main-database sp-users
 
+      - name: Probar creación y consulta de usuarios
+        run: docker compose run --rm --no-deps -T smoke python -u - < jenkins/smoke.py
+
+      - name: Empaquetar la imagen de la API probada
+        if: ${{ success() && github.event_name == 'push' && github.ref == 'refs/heads/master' }}
+        shell: bash
+        run: |
+          mkdir -p ghcr-artifact
+          docker save "${COMPOSE_PROJECT_NAME}-users:latest" | gzip > ghcr-artifact/api.tar.gz
+          if [[ -f VERSION ]]; then
+            cp VERSION ghcr-artifact/VERSION
+          fi
+
+      - name: Guardar la imagen para el workflow de publicación
+        if: ${{ success() && github.event_name == 'push' && github.ref == 'refs/heads/master' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: tested-api-image-${{ github.run_attempt }}
+          path: ghcr-artifact/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+
+      - name: Mostrar logs si falla
+        if: ${{ failure() }}
+        run: docker compose logs --tail=100 || true
+
+      - name: Limpiar los contenedores y volúmenes de prueba
+        if: ${{ always() }}
+        run: docker compose down --volumes --remove-orphans
 

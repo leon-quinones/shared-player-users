@@ -1,6 +1,7 @@
 # Shared Player Users
 
 API REST de usuarios desarrollada con Kotlin, Ktor y MongoDB.
+Para instalar el servidor de integración continua, consulta la [guía de Jenkins local](jenkins/README.md).
 
 ## Requisitos
 
