@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - master
+      - feature/jenkins-ci
   pull_request:
     branches:
       - master
@@ -14,6 +15,11 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest # runner oficial de Github
+    env:
+      COMPOSE_FILE: docker_compose.yml:jenkins/pipeline.compose.yaml
+      COMPOSE_PROJECT_NAME: sp-github-actions
+      DBUSER: ci_user
+      DBPASS: ci_test_password
     steps:
       - name: copy data from repo
         uses: actions/checkout@v6 # action para copiar repo al runner
@@ -36,6 +42,20 @@ jobs:
       - name: unit testing
         run: ./gradlew test --no-daemon
 
+      - name: Construir imágenes de la API y MongoDB
+        run: docker compose build sp-main-database sp-users
 
+      - name: Levantar la API y MongoDB
+        run: docker compose up -d --no-build sp-main-database sp-users
 
+      - name: Probar creación y consulta de usuarios
+        run: docker compose run --rm --no-deps -T smoke python -u - < jenkins/smoke.py
+
+      - name: Mostrar logs si falla
+        if: ${{ failure() }}
+        run: docker compose logs --tail=100 || true
+
+      - name: Limpiar los contenedores y volúmenes de prueba
+        if: ${{ always() }}
+        run: docker compose down --volumes --remove-orphans
 
