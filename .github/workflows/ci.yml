@@ -51,6 +51,26 @@ jobs:
       - name: Probar creación y consulta de usuarios
         run: docker compose run --rm --no-deps -T smoke python -u - < jenkins/smoke.py
 
+      - name: Empaquetar la imagen de la API probada
+        if: ${{ success() && github.event_name == 'push' && github.ref == 'refs/heads/master' }}
+        shell: bash
+        run: |
+          mkdir -p ghcr-artifact
+          docker save "${COMPOSE_PROJECT_NAME}-users:latest" | gzip > ghcr-artifact/api.tar.gz
+          if [[ -f VERSION ]]; then
+            cp VERSION ghcr-artifact/VERSION
+          fi
+
+      - name: Guardar la imagen para el workflow de publicación
+        if: ${{ success() && github.event_name == 'push' && github.ref == 'refs/heads/master' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: tested-api-image-${{ github.run_attempt }}
+          path: ghcr-artifact/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+
       - name: Mostrar logs si falla
         if: ${{ failure() }}
         run: docker compose logs --tail=100 || true

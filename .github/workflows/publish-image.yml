@@ -1,0 +1,56 @@
+name: publish-api-image
+
+on:
+  workflow_run:
+    workflows: [build-test-project]
+    types: [completed]
+    branches: [master]
+
+permissions:
+  actions: read
+  packages: write
+
+jobs:
+  publish:
+    if: >-
+      ${{ github.event.workflow_run.conclusion == 'success' &&
+          github.event.workflow_run.event == 'push' &&
+          github.event.workflow_run.head_branch == 'master' &&
+          github.event.workflow_run.head_repository.full_name == github.repository }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar la imagen probada
+        uses: actions/download-artifact@v5
+        with:
+          name: tested-api-image-${{ github.event.workflow_run.run_attempt }}
+          path: ghcr-artifact
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          run-id: ${{ github.event.workflow_run.id }}
+
+      - name: Publicar imagen de la API en GHCR
+        shell: bash
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TESTED_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}-api"
+          LOCAL_IMAGE="sp-github-actions-users:latest"
+          TAGS=("$TESTED_SHA")
+
+          if [[ -f ghcr-artifact/VERSION ]]; then
+            VERSION_TAG="$(cat ghcr-artifact/VERSION)"
+            if [[ ! "$VERSION_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "VERSION debe contener una etiqueta como v0.3.0" >&2
+              exit 1
+            fi
+            TAGS+=("$VERSION_TAG")
+          fi
+
+          docker load --input ghcr-artifact/api.tar.gz
+          printf '%s' "$GHCR_TOKEN" |
+            docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+
+          for TAG in "${TAGS[@]}"; do
+            docker tag "$LOCAL_IMAGE" "$IMAGE:$TAG"
+            docker push "$IMAGE:$TAG"
+          done
