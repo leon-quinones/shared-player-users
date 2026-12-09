@@ -1,0 +1,40 @@
+version: 2.1
+
+jobs:
+  build-and-test:
+    machine:
+      image: ubuntu-2404:2026.05.1
+    environment:
+      COMPOSE_FILE: docker_compose.yml:jenkins/pipeline.compose.yaml
+      COMPOSE_PROJECT_NAME: sp-circleci
+      DBUSER: ci_user
+      DBPASS: ci_test_password
+    steps:
+      - checkout
+
+      - run:
+          name: Construir imágenes de la API y MongoDB
+          command: docker compose build sp-main-database sp-users
+
+      - run:
+          name: Levantar la API y MongoDB
+          command: docker compose up -d --no-build sp-main-database sp-users
+
+      - run:
+          name: Probar creación y consulta de usuarios
+          command: docker compose run --rm --no-deps -T smoke python -u - < jenkins/smoke.py
+
+      - run:
+          name: Mostrar logs si falla
+          when: on_fail
+          command: docker compose logs --tail=100 || true
+
+      - run:
+          name: Limpiar los contenedores y volúmenes de prueba
+          when: always
+          command: docker compose down --volumes --remove-orphans
+
+workflows:
+  integration:
+    jobs:
+      - build-and-test
