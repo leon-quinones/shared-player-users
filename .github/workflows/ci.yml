@@ -37,7 +37,24 @@ jobs:
         run: chmod +x ./gradlew # wrapper para usar la misma versión de gradle configurada en el repo
 
       - name: build
-        run: ./gradlew assemble --no-daemon
+        shell: bash
+        run: |
+          LOG="$(mktemp)"
+          trap 'rm -f "$LOG"' EXIT
+
+          if ./gradlew assemble --no-daemon 2>&1 | tee "$LOG"; then
+            exit 0
+          else
+            BUILD_STATUS=$?
+          fi
+
+          if ! grep -Eq 'repo\.maven\.apache\.org.*(429|Too Many Requests)' "$LOG"; then
+            exit "$BUILD_STATUS"
+          fi
+
+          echo "Maven Central devolvió HTTP 429. Reintentando una vez en 60 segundos."
+          sleep 60
+          ./gradlew assemble --no-daemon
 
       - name: unit testing
         run: ./gradlew test --no-daemon
